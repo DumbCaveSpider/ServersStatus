@@ -63,8 +63,9 @@ bool StatusNode::init(std::string const& name, std::string const& url, std::stri
 
         m_statusCodeLabel = Label::create("Status Code\n-", "chatFont.fnt");
         m_statusCodeLabel->setScale(0.5f);
+        m_statusCodeLabel->setPosition({status::kIconOffsetX, status::kNodeHeight / 2.f - 20.f});
         m_statusCodeLabel->setAlignment(Label::Alignment::Center);
-        this->addChildAtPosition(m_statusCodeLabel, Anchor::Bottom, {0, 10});
+        this->addChild(m_statusCodeLabel, 1);
     }
 
     // Load saved defaults from JSON storage
@@ -169,7 +170,7 @@ bool StatusNode::init(std::string const& name, std::string const& url, std::stri
         if (!m_lastPingTimestamp.empty()) {
             m_lastPingLabel->setString((std::string("Last ping: ") + m_lastPingTimestamp).c_str());
         }
-        this->addChildAtPosition(m_lastPingLabel, Anchor::Bottom, {0.f, 5.f});
+        this->addChildAtPosition(m_lastPingLabel, Anchor::Bottom, {0.f, 10.f});
     }
     m_checksToggle = geode::Toggler::createWithStandardSprites(
         [this](geode::Toggler*, bool enabled) { setChecksEnabled(enabled); });
