@@ -12,12 +12,17 @@ struct StoredNode
     std::string url;
     bool online = false;
     std::string last_ping;
+    std::string method = "GET";
+    std::string body;
+    bool checked = false;
+    bool enabled = true;
 };
 
 namespace StatusStorage
 {
-    // Load nodes (missing file -> empty list, all_online defaults to true)
     std::vector<StoredNode> load();
+    // Add the built-in servers once
+    void initializeDefaults();
     // Save nodes
     void save(std::vector<StoredNode> const &nodes);
 

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/Button.hpp>
+#include <Geode/ui/Toggler.hpp>
 #include <Geode/utils/async.hpp>
 #include <string>
 #include <functional>
@@ -15,7 +17,6 @@ protected:
     void onExit() override;
     void onDeletePressed(CCObject *);
     void onPingPressed(CCObject *);
-    void updateStatusTimer(float);
 
     std::string m_name;
     std::string m_url;
@@ -23,14 +24,22 @@ protected:
     TextInput *m_nameInput = nullptr;
     TextInput *m_urlInput = nullptr;
     CCSprite *m_statusIcon = nullptr;
-    CCLabelBMFont *m_statusCodeLabel = nullptr;
-    CCLabelBMFont *m_lastPingLabel = nullptr;
+    Label *m_statusCodeLabel = nullptr;
+    Label *m_lastPingLabel = nullptr;
+    geode::Toggler *m_checksToggle = nullptr;
+    geode::Button *m_pingButton = nullptr;
+    geode::Button *m_deleteButton = nullptr;
+    CCSprite *m_pingSprite = nullptr;
+    CCSprite *m_deleteSprite = nullptr;
     std::string m_lastPingTimestamp;
     CCSprite *m_bg = nullptr;
     geode::async::TaskHolder<geode::utils::web::WebResponse> m_requestTask;
     std::function<void(StatusNode *)> m_onDelete;
     bool m_urlInvalidNotified = false;
+    bool m_checksEnabled = true;
+    bool m_online = false;
     void updateStatusColor(bool online);
+    void setChecksEnabled(bool enabled);
     void checkUrlStatus(bool useLastSaved = true);
 
 public:

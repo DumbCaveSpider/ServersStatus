@@ -21,4 +21,7 @@ endif()
 
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
+CPMAddPackage("gh:dankmeme01/cue#e80ac94")
+target_link_libraries(${PROJECT_NAME} cue)
+
 setup_geode_mod(${PROJECT_NAME})

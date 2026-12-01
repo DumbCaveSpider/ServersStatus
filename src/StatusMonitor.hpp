@@ -9,16 +9,11 @@ class StatusMonitor : public CCMenu
 protected:
     bool init() override;
     void checkInternetStatus();
-    void checkBoomlingsStatus();
-    void checkGeodeStatus();
-    void checkArgonStatus();
+    void checkCustomStatuses();
 
     CCSprite *m_icon = nullptr;
 
     bool m_internet_ok = false;
-    bool m_boomlings_ok = false;
-    bool m_geode_ok = false;
-    bool m_argon_ok = false;
     bool m_custom_ok = true;
 
     std::vector<geode::ListenerHandle *> m_settingListeners;

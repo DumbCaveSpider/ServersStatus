@@ -7,11 +7,8 @@
 #include <Geode/modify/CCScene.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
+#include <algorithm>
 #include <ctime>
-#include <fstream>
-#include <iomanip>
-#include <matjson.hpp>
-#include <sstream>
 #include <string>
 
 #include "StatusStorage.hpp"
@@ -24,6 +21,8 @@ bool StatusMonitor::init() {
   if (!CCMenu::init())
     return false;
 
+  StatusStorage::initializeDefaults();
+
   // get wifi anywhere you go HOLD UP
   // @geode-ignore(unknown-resource)
   m_icon = CCSprite::create("wifiIcon.png"_spr);
@@ -31,38 +30,24 @@ bool StatusMonitor::init() {
   float padding = Mod::get()->getSettingValue<float>("padding");
   constexpr float kFallbackRefresh = 30.f;
 
-  // Load global custom status OK from JSON storage
-  m_custom_ok = true;
-  {
-    std::ifstream in((Mod::get()->getSaveDir() / "status.json").string(),
-                     std::ios::in | std::ios::binary);
-    if (in.is_open()) {
-      std::ostringstream ss;
-      ss << in.rdbuf();
-      auto str = ss.str();
-      auto json = matjson::parse(str).unwrapOr(matjson::Value());
-      m_custom_ok = json["all_online"].asBool().unwrapOr(true);
+  auto nodes = StatusStorage::load();
+  m_custom_ok = std::all_of(
+      nodes.begin(), nodes.end(),
+      [](StoredNode const &entry) {
+        return !entry.enabled || !entry.checked || entry.online;
+      });
 
-      // Notify for any custom nodes that became offline
-      auto nodes = StatusStorage::load();
-      for (auto const &n : nodes) {
-        if (!n.online) {
-          // show notification only once per node until it comes back online
-          if (m_custom_notified.insert(n.id).second) {
-            auto last =
-                n.last_ping.empty() ? std::string("unknown") : n.last_ping;
-            Notification::create(
-                fmt::format("Connection Lost to {} at {}", n.name, last),
-                NotificationIcon::Error)
-                ->show();
-          }
-        } else {
-          // if it's online again, clear the notified flag
-          if (m_custom_notified.find(n.id) != m_custom_notified.end()) {
-            m_custom_notified.erase(n.id);
-          }
-        }
+  // Notify for custom nodes that were previously reachable and are now offline.
+  for (auto const &n : nodes) {
+    if (n.enabled && !n.online && !n.last_ping.empty()) {
+      if (m_custom_notified.insert(n.id).second) {
+        Notification::create(
+            fmt::format("Connection Lost to {} at {}", n.name, n.last_ping),
+            NotificationIcon::Error)
+            ->show();
       }
+    } else {
+      m_custom_notified.erase(n.id);
     }
   }
 
@@ -128,25 +113,13 @@ void StatusMonitor::onEnter() {
 
 void StatusMonitor::updateStatus(float) {
   applySettings();
-  updateIconColor();
-
-  {
-    std::ifstream in((Mod::get()->getSaveDir() / "status.json").string(),
-                     std::ios::in | std::ios::binary);
-    if (in.is_open()) {
-      std::ostringstream ss;
-      ss << in.rdbuf();
-      auto str = ss.str();
-      auto json = matjson::parse(str).unwrapOr(matjson::Value());
-      m_custom_ok = json["all_online"].asBool().unwrapOr(true);
-    } else {
-      m_custom_ok = true;
-    }
+  if (!Mod::get()->getSavedValue<bool>("server_checks_enabled", true)) {
+    updateIconColor();
+    return;
   }
+
   checkInternetStatus();
-  checkBoomlingsStatus();
-  checkGeodeStatus();
-  checkArgonStatus();
+  checkCustomStatuses();
   updateIconColor();
 }
 
@@ -165,22 +138,19 @@ void StatusMonitor::updateIconColor() {
     return;
 
   // all services down -> red
-  if (!m_custom_ok && !m_geode_ok && !m_boomlings_ok && !m_internet_ok &&
-      !m_argon_ok) {
+  if (!m_custom_ok && !m_internet_ok) {
     m_icon->setColor({255, 0, 0});
     return;
   }
 
   // all services up -> green
-  if (m_custom_ok && m_geode_ok && m_boomlings_ok && m_internet_ok &&
-      m_argon_ok) {
+  if (m_custom_ok && m_internet_ok) {
     m_icon->setColor({0, 255, 0});
     return;
   }
 
   // some services down -> orange
-  if (!m_custom_ok || !m_geode_ok || !m_boomlings_ok || !m_internet_ok ||
-      !m_argon_ok) {
+  if (!m_custom_ok || !m_internet_ok) {
     m_icon->setColor({255, 165, 0});
     return;
   }
@@ -227,71 +197,6 @@ void StatusMonitor::applySettings() {
     }
   }
   updateIconColor();
-}
-
-void StatusMonitor::checkGeodeStatus() {
-  log::debug("checking Geode server status");
-  auto lastGeodeCheck = Mod::get()->getSavedValue<std::string>("last_geode_ok");
-  bool notification = Mod::get()->getSettingValue<bool>("notification");
-  geode::async::spawn(
-      geode::utils::web::WebRequest().get("https://api.geode-sdk.org"),
-      [this, lastGeodeCheck,
-       notification](geode::utils::web::WebResponse response) {
-        if (!response.ok()) {
-          log::debug("GeodeSDK offline or unreachable");
-          if (notification) {
-            Notification::create(
-                fmt::format("Connection Lost to GeodeSDK Server at {}",
-                            lastGeodeCheck),
-                NotificationIcon::Error)
-                ->show();
-          }
-          m_geode_ok = false;
-          geode::queueInMainThread([this]() { this->updateIconColor(); });
-          return;
-        }
-        log::debug("GeodeSDK online at {}", lastGeodeCheck);
-        Mod::get()->setSavedValue<std::string>("last_geode_ok",
-                                               getLocalTimestamp());
-        m_geode_ok = true;
-        geode::queueInMainThread([this]() { this->updateIconColor(); });
-        return;
-      });
-}
-
-void StatusMonitor::checkBoomlingsStatus() {
-  log::debug("checking Boomlings server status");
-  auto lastBoomlingsCheck =
-      Mod::get()->getSavedValue<std::string>("last_boomlings_ok");
-  bool notification = Mod::get()->getSettingValue<bool>("notification");
-
-  auto url = "http://www.boomlings.com/database/getGJLevels21.php";
-  auto body = "type=2&secret=Wmfd2893gb7"; // most liked level
-
-  geode::async::spawn(
-      geode::utils::web::WebRequest().bodyString(body).post(url),
-      [this, lastBoomlingsCheck,
-       notification](geode::utils::web::WebResponse response) {
-        if (!response.ok() || response.code() != 200) {
-          log::error("Boomlings server offline or unreachable");
-          if (notification) {
-            Notification::create(
-                fmt::format("Connection Lost to Boomlings Server at {}",
-                            lastBoomlingsCheck),
-                NotificationIcon::Error)
-                ->show();
-          }
-          m_boomlings_ok = false;
-          geode::queueInMainThread([this]() { this->updateIconColor(); });
-          return;
-        }
-        log::debug("Boomlings server online at {}", lastBoomlingsCheck);
-        Mod::get()->setSavedValue<std::string>("last_boomlings_ok",
-                                               getLocalTimestamp());
-        m_boomlings_ok = true;
-        geode::queueInMainThread([this]() { this->updateIconColor(); });
-        return;
-      });
 }
 
 void StatusMonitor::checkInternetStatus() {
@@ -348,32 +253,62 @@ void StatusMonitor::checkInternetStatus() {
       });
 }
 
-void StatusMonitor::checkArgonStatus() {
-  log::debug("checking Argon server status");
-  auto lastArgonCheck = Mod::get()->getSavedValue<std::string>("last_argon_ok");
+void StatusMonitor::checkCustomStatuses() {
+  auto nodes = StatusStorage::load();
   bool notification = Mod::get()->getSettingValue<bool>("notification");
-  geode::async::spawn(
-      geode::utils::web::WebRequest().get("https://argon.globed.dev/"),
-      [this, lastArgonCheck,
-       notification](geode::utils::web::WebResponse response) {
-        if (!response.ok() || response.code() != 200) {
-          log::debug("Argon offline or unreachable");
-          if (notification) {
-            Notification::create(
-                fmt::format("Connection Lost to Argon Server at {}",
-                            lastArgonCheck),
-                NotificationIcon::Error)
-                ->show();
-          }
-          m_argon_ok = false;
-          geode::queueInMainThread([this]() { this->updateIconColor(); });
-          return;
-        }
-        log::debug("Argon online at {}", lastArgonCheck);
-        Mod::get()->setSavedValue<std::string>("last_argon_ok",
-                                               getLocalTimestamp());
-        m_argon_ok = true;
-        geode::queueInMainThread([this]() { this->updateIconColor(); });
+
+  for (auto const &node : nodes) {
+    if (!node.enabled || node.url.empty())
+      continue;
+
+    auto request = geode::utils::web::WebRequest()
+                       .transferBody(false)
+                       .followRedirects(true)
+                       .timeout(asp::Duration::fromSecs(5));
+    if (node.method == "POST")
+      request.bodyString(node.body);
+
+    auto callback = [this, node, notification](
+                        geode::utils::web::WebResponse response) {
+      bool online = response.ok() && response.code() == 200;
+      auto currentNodes = StatusStorage::load();
+      auto current = StatusStorage::getById(currentNodes, node.id);
+      if (!current || !current->enabled)
         return;
-      });
+
+      bool wasOnline = current->online;
+      auto updated = *current;
+      updated.checked = true;
+      updated.online = online;
+      if (online)
+        updated.last_ping = getLocalTimestamp();
+      StatusStorage::upsertNode(currentNodes, updated);
+      StatusStorage::save(currentNodes);
+
+      m_custom_ok = std::all_of(
+          currentNodes.begin(), currentNodes.end(),
+          [](StoredNode const &entry) {
+            return !entry.enabled || !entry.checked || entry.online;
+          });
+
+      if (online) {
+        m_custom_notified.erase(node.id);
+      } else if (wasOnline && notification &&
+                 m_custom_notified.insert(node.id).second) {
+        auto last = current->last_ping.empty() ? std::string("unknown")
+                                               : current->last_ping;
+        Notification::create(
+            fmt::format("Connection Lost to {} at {}", current->name, last),
+            NotificationIcon::Error)
+            ->show();
+      }
+
+      geode::queueInMainThread([this]() { this->updateIconColor(); });
+    };
+
+    if (node.method == "POST")
+      geode::async::spawn(request.post(node.url), std::move(callback));
+    else
+      geode::async::spawn(request.get(node.url), std::move(callback));
+  }
 }
