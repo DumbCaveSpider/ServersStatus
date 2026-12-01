@@ -3,7 +3,10 @@
 - Ported to Geode v6.0.0
 - Migrated the hardcoded server check to the custom status list
 - Added toggle to enable/disable the custom status checks
-- Added per-server check toggles and pagination for lists over five servers
+- Added per-server check toggles and global checks
+- Pagination for lists over five servers
+- Improved UI
+- Added option to select the HTTP method for the custom status checks
 
 # v1.0.8
 

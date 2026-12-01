@@ -4,6 +4,7 @@
 #include <Geode/ui/Button.hpp>
 #include <Geode/ui/Toggler.hpp>
 #include <Geode/utils/async.hpp>
+#include <cue/DropdownNode.hpp>
 #include <string>
 #include <functional>
 
@@ -20,6 +21,7 @@ protected:
 
     std::string m_name;
     std::string m_url;
+    std::string m_method = "GET";
     std::string m_id;
     TextInput *m_nameInput = nullptr;
     TextInput *m_urlInput = nullptr;
@@ -29,6 +31,7 @@ protected:
     geode::Toggler *m_checksToggle = nullptr;
     geode::Button *m_pingButton = nullptr;
     geode::Button *m_deleteButton = nullptr;
+    cue::DropdownNode *m_methodDropdown = nullptr;
     CCSprite *m_pingSprite = nullptr;
     CCSprite *m_deleteSprite = nullptr;
     std::string m_lastPingTimestamp;

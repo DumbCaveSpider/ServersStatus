@@ -12,8 +12,7 @@
 using namespace geode::prelude;
 using namespace geode::utils;
 
-namespace status
-{
+namespace status {
     constexpr float kNodeWidth = 320.f;
     constexpr float kNodeHeight = 90.f;
     constexpr float kIconOffsetX = 24.f;
@@ -22,11 +21,9 @@ namespace status
 
 }
 
-StatusNode *StatusNode::create(std::string const &name, std::string const &url, std::string const &id)
-{
+StatusNode* StatusNode::create(std::string const& name, std::string const& url, std::string const& id) {
     auto ret = new StatusNode();
-    if (ret && ret->init(name, url, id))
-    {
+    if (ret && ret->init(name, url, id)) {
         ret->autorelease();
         return ret;
     }
@@ -34,10 +31,8 @@ StatusNode *StatusNode::create(std::string const &name, std::string const &url, 
     return nullptr;
 }
 
-bool StatusNode::init(std::string const &name, std::string const &url, std::string const &id)
-{
-    if (!CCLayer::init())
-    {
+bool StatusNode::init(std::string const& name, std::string const& url, std::string const& id) {
+    if (!CCLayer::init()) {
         return false;
     }
 
@@ -49,8 +44,7 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
     m_url = url;
     m_id = id;
 
-    if (auto bg = CCSprite::create())
-    {
+    if (auto bg = CCSprite::create()) {
         bg->setTextureRect(CCRectMake(0, 0, status::kNodeWidth, status::kNodeHeight));
         bg->setColor({194, 114, 62});
         bg->setAnchorPoint({0.5f, 0.5f});
@@ -61,8 +55,7 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
 
     // Status icon
     m_statusIcon = CCSprite::create("wifiIcon.png"_spr);
-    if (m_statusIcon)
-    {
+    if (m_statusIcon) {
         m_statusIcon->setAnchorPoint({0.5f, 0.5f});
         m_statusIcon->setPosition({status::kIconOffsetX, status::kNodeHeight / 2.f + 10.f});
         m_statusIcon->setScale(0.6f);
@@ -70,16 +63,15 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
 
         m_statusCodeLabel = Label::create("Status Code\n-", "chatFont.fnt");
         m_statusCodeLabel->setScale(0.5f);
-        m_statusCodeLabel->setPosition({status::kIconOffsetX, status::kNodeHeight / 2.f - 20.f});
         m_statusCodeLabel->setAlignment(Label::Alignment::Center);
-        this->addChild(m_statusCodeLabel, 1);
+        this->addChildAtPosition(m_statusCodeLabel, Anchor::Bottom, {0, 10});
     }
 
     // Load saved defaults from JSON storage
-    if (auto sn = StatusStorage::getById(StatusStorage::load(), m_id))
-    {
+    if (auto sn = StatusStorage::getById(StatusStorage::load(), m_id)) {
         m_name = sn->name;
         m_url = sn->url;
+        m_method = sn->method;
         m_checksEnabled = sn->enabled;
         m_online = sn->online;
         if (!sn->last_ping.empty()) {
@@ -88,16 +80,14 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
     }
 
     // Name input
-    m_nameInput = TextInput::create(status::kInputWidth, "Status name", "bigFont.fnt");
-    if (m_nameInput)
-    {
+    m_nameInput = TextInput::create(status::kInputWidth - 50.f, "Status name", "bigFont.fnt");
+    if (m_nameInput) {
         m_nameInput->setCommonFilter(CommonFilter::Any);
         m_nameInput->setMaxCharCount(64);
         m_nameInput->setAlignment(Label::Alignment::Left);
-        m_nameInput->setPosition({status::kTextOffsetX + status::kInputWidth / 2.f, status::kNodeHeight / 2.f + 16.f});
+        m_nameInput->setPosition({status::kTextOffsetX + status::kInputWidth / 2.f - 25.f, status::kNodeHeight / 2.f + 16.f});
         m_nameInput->setString(m_name);
-        m_nameInput->setCallback([this](std::string const &value)
-                                 {
+        m_nameInput->setCallback([this](std::string const& value) {
             m_name = value;
             auto nodes = StatusStorage::load();
             auto saved = StatusStorage::getById(nodes, m_id);
@@ -111,15 +101,13 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
 
     // URL input
     m_urlInput = TextInput::create(status::kInputWidth, "Status URL", "chatFont.fnt");
-    if (m_urlInput)
-    {
+    if (m_urlInput) {
         m_urlInput->setCommonFilter(CommonFilter::Any);
         m_urlInput->setMaxCharCount(256);
         m_urlInput->setAlignment(Label::Alignment::Left);
         m_urlInput->setPosition({status::kTextOffsetX + status::kInputWidth / 2.f, status::kNodeHeight / 2.f - 16.f});
         m_urlInput->setString(m_url);
-        m_urlInput->setCallback([this](std::string const &value)
-                                {
+        m_urlInput->setCallback([this](std::string const& value) {
             m_url = value;
             auto nodes = StatusStorage::load();
             auto saved = StatusStorage::getById(nodes, m_id);
@@ -141,14 +129,47 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
             } });
         this->addChild(m_urlInput, 1);
 
+        std::vector<std::string> methods{"GET", "POST"};
+        auto selectedMethod = std::find(methods.begin(), methods.end(), m_method);
+        if (selectedMethod == methods.end()) {
+            m_method = "GET";
+            selectedMethod = methods.begin();
+        }
+        std::rotate(methods.begin(), selectedMethod, selectedMethod + 1);
+
+        m_methodDropdown =
+            cue::DropdownNode::create({0, 0, 0, 90}, 50.f, 15.f, 55.f);
+        m_methodDropdown->setCallback(
+            [this, methods](size_t index, CCNode*) {
+                if (index >= methods.size())
+                    return;
+                m_method = methods[index];
+                auto nodes = StatusStorage::load();
+                auto saved = StatusStorage::getById(nodes, m_id);
+                auto updated = saved.value_or(
+                    StoredNode{m_id, m_name, m_url});
+                updated.name = m_name;
+                updated.url = m_url;
+                updated.method = m_method;
+                StatusStorage::upsertNode(nodes, updated);
+                StatusStorage::save(nodes);
+            });
+        for (auto const& method : methods) {
+            auto methodLabel = Label::create(method, "chatFont.fnt");
+            methodLabel->setScale(0.55f);
+            m_methodDropdown->addCell(methodLabel);
+        }
+        m_methodDropdown->setAnchorPoint({0.5f, 1.0f});
+        m_methodDropdown->setZOrder(2);
+        this->addChildAtPosition(m_methodDropdown, Anchor::Center, {85, 30});
+
         m_lastPingLabel = Label::create("Last ping: -", "chatFont.fnt");
         m_lastPingLabel->setScale(0.5f);
-        m_lastPingLabel->setPosition({status::kTextOffsetX + status::kInputWidth / 2.f, status::kNodeHeight / 2.f - 38.f});
         m_lastPingLabel->setAlignment(Label::Alignment::Center);
         if (!m_lastPingTimestamp.empty()) {
             m_lastPingLabel->setString((std::string("Last ping: ") + m_lastPingTimestamp).c_str());
         }
-        this->addChild(m_lastPingLabel, 1);
+        this->addChildAtPosition(m_lastPingLabel, Anchor::Bottom, {0.f, 5.f});
     }
     m_checksToggle = geode::Toggler::createWithStandardSprites(
         [this](geode::Toggler*, bool enabled) { setChecksEnabled(enabled); });
@@ -159,11 +180,9 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
     this->addChild(m_checksToggle, 2);
 
     m_pingSprite = CircleButtonSprite::createWithSprite(
-        "ping.png"_spr, 0.75f, CircleBaseColor::Green,
-        CircleBaseSize::SmallAlt);
+        "ping.png"_spr, 0.75f, CircleBaseColor::Green, CircleBaseSize::SmallAlt);
     m_deleteSprite = CircleButtonSprite::createWithSprite(
-        "delete.png"_spr, 0.75f, CircleBaseColor::Green,
-        CircleBaseSize::SmallAlt);
+        "delete.png"_spr, 0.75f, CircleBaseColor::Green, CircleBaseSize::SmallAlt);
     m_pingSprite->setScale(0.75f);
     m_deleteSprite->setScale(0.75f);
 
@@ -187,16 +206,13 @@ bool StatusNode::init(std::string const &name, std::string const &url, std::stri
     return true;
 }
 
-void StatusNode::setStatusIconColor(ccColor3B const &color)
-{
-    if (m_statusIcon)
-    {
+void StatusNode::setStatusIconColor(ccColor3B const& color) {
+    if (m_statusIcon) {
         m_statusIcon->setColor(color);
     }
 }
 
-void StatusNode::updateStatusColor(bool online)
-{
+void StatusNode::updateStatusColor(bool online) {
     m_online = online;
     const ccColor3B green{50, 220, 90};
     const ccColor3B red{220, 60, 60};
@@ -246,15 +262,14 @@ void StatusNode::updateStatusColor(bool online)
     StatusStorage::save(nodes);
 }
 
-void StatusNode::setChecksEnabled(bool enabled)
-{
+void StatusNode::setChecksEnabled(bool enabled) {
     m_checksEnabled = enabled;
     if (!enabled)
         m_requestTask.cancel();
     auto nodes = StatusStorage::load();
     auto saved = StatusStorage::getById(nodes, m_id);
     auto updated = saved.value_or(StoredNode{m_id, m_name, m_url});
-    Notification::create(fmt::format("Global checks {}", enabled ? "enabled" : "disabled"), NotificationIcon::Info)->show();
+    Notification::create(fmt::format("{} checks {}", m_name, enabled ? "enabled" : "disabled"), NotificationIcon::Info)->show();
     updated.name = m_name;
     updated.url = m_url;
     updated.enabled = enabled;
@@ -263,8 +278,7 @@ void StatusNode::setChecksEnabled(bool enabled)
     updateStatusColor(m_online);
 }
 
-void StatusNode::checkUrlStatus(bool useLastSaved)
-{
+void StatusNode::checkUrlStatus(bool useLastSaved) {
     if (!m_checksEnabled ||
         !Mod::get()->getSavedValue<bool>("server_checks_enabled", true))
         return;
@@ -274,21 +288,18 @@ void StatusNode::checkUrlStatus(bool useLastSaved)
         return;
 
     static const std::regex urlRe(R"((http|https):\/\/([\w_-]+(?:(?:\.[\w_-]+)+))([\w.,@?^=%&:\/~+#-]*[\w@?^=%&\/~+#-]))");
-    if (!std::regex_match(url, urlRe))
-    {
+    if (!std::regex_match(url, urlRe)) {
         Notification::create("Invalid URL format", NotificationIcon::Error)->show();
         m_urlInvalidNotified = true;
         return;
     }
 
-    if (!useLastSaved)
-    {
+    if (!useLastSaved) {
         m_statusIcon->setColor({255, 255, 255});
         m_bg->setColor({230, 150, 10});
     }
 
-    if (useLastSaved)
-    {
+    if (useLastSaved) {
         bool last = false;
         if (auto sn = StatusStorage::getById(StatusStorage::load(), m_id))
             last = sn->online;
@@ -305,41 +316,39 @@ void StatusNode::checkUrlStatus(bool useLastSaved)
     bool notify = !useLastSaved;
 
     auto savedNode = StatusStorage::getById(StatusStorage::load(), m_id);
+    auto method = savedNode ? savedNode->method : "GET";
     auto request = web::WebRequest()
-            .transferBody(false)
-            .followRedirects(true)
-            .timeout(asp::Duration::fromSecs(5))
-            ;
-    if (savedNode && savedNode->method == "POST")
+                       .followRedirects(true)
+                       .timeout(asp::Duration::fromSecs(5));
+    if (savedNode && method == "POST")
         request.bodyString(savedNode->body);
 
     auto callback = [this, notify](geode::utils::web::WebResponse res) {
-            bool ok = res.ok() && res.code() == 200;
-            int code = res.code();
-            std::string codeText = code ? ("Status Code\n" + std::to_string(code)) : std::string("Status Code\n-");
+        bool ok = res.ok() && res.code() == 200;
+        int code = res.code();
+        std::string codeText = code ? ("Status Code\n" + std::to_string(code)) : std::string("Status Code\n-");
 
-            std::string timestamp = getLocalTimestamp();
-            std::string timeText = std::string("Last ping: ") + timestamp;
+        std::string timestamp = getLocalTimestamp();
+        std::string timeText = std::string("Last ping: ") + timestamp;
 
-            auto nodes = StatusStorage::load();
-            auto saved = StatusStorage::getById(nodes, m_id);
-            if (!saved || !saved->enabled)
-                return;
-            auto updated = *saved;
-            updated.name = m_name;
-            updated.url = m_url;
-            updated.checked = true;
-            updated.online = ok;
-            if (ok)
-                updated.last_ping = timestamp;
-            StatusStorage::upsertNode(nodes, updated);
-            StatusStorage::save(nodes);
+        auto nodes = StatusStorage::load();
+        auto saved = StatusStorage::getById(nodes, m_id);
+        if (!saved || !saved->enabled)
+            return;
+        auto updated = *saved;
+        updated.name = m_name;
+        updated.url = m_url;
+        updated.checked = true;
+        updated.online = ok;
+        if (ok)
+            updated.last_ping = timestamp;
+        StatusStorage::upsertNode(nodes, updated);
+        StatusStorage::save(nodes);
 
-            std::string notifyFmt = ok ? "Ping successful ({})" : "Ping failed ({})";
-            std::string notifyMsg = fmt::format(fmt::runtime(notifyFmt), code);
+        std::string notifyFmt = ok ? "Ping successful ({})" : "Ping failed ({})";
+        std::string notifyMsg = fmt::format(fmt::runtime(notifyFmt), code);
 
-            queueInMainThread([this, ok, notify, codeText, timeText, timestamp, notifyMsg]
-                              {
+        queueInMainThread([this, ok, notify, codeText, timeText, timestamp, notifyMsg] {
                 if (!m_checksEnabled)
                     return;
                 this->updateStatusColor(ok);
@@ -353,19 +362,14 @@ void StatusNode::checkUrlStatus(bool useLastSaved)
                 } });
     };
 
-    if (savedNode && savedNode->method == "POST")
-        m_requestTask.spawn(request.post(url), std::move(callback));
-    else
-        m_requestTask.spawn(request.get(url), std::move(callback));
+    m_requestTask.spawn(request.send(method, url), std::move(callback));
 }
 
-void StatusNode::onPingPressed(CCObject *)
-{
+void StatusNode::onPingPressed(CCObject*) {
     this->checkUrlStatus(false);
 }
 
-void StatusNode::onDeletePressed(CCObject *)
-{
+void StatusNode::onDeletePressed(CCObject*) {
     geode::createQuickPopup(
         "Delete Status",
         "Are you sure you want to delete this custom status?",
@@ -379,13 +383,11 @@ void StatusNode::onDeletePressed(CCObject *)
             }
         },
         true,
-        true
-    );
+        true);
 }
 
-void StatusNode::onExit()
-{
+void StatusNode::onExit() {
     // Ensure any pending request is cancelled to avoid callbacks after node is gone
     m_requestTask.cancel();
     CCLayer::onExit();
-} 
+}

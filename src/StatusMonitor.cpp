@@ -262,7 +262,6 @@ void StatusMonitor::checkCustomStatuses() {
       continue;
 
     auto request = geode::utils::web::WebRequest()
-                       .transferBody(false)
                        .followRedirects(true)
                        .timeout(asp::Duration::fromSecs(5));
     if (node.method == "POST")
@@ -306,9 +305,7 @@ void StatusMonitor::checkCustomStatuses() {
       geode::queueInMainThread([this]() { this->updateIconColor(); });
     };
 
-    if (node.method == "POST")
-      geode::async::spawn(request.post(node.url), std::move(callback));
-    else
-      geode::async::spawn(request.get(node.url), std::move(callback));
+    geode::async::spawn(request.send(node.method, node.url),
+                        std::move(callback));
   }
 }
